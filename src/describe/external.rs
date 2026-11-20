@@ -1,4 +1,5 @@
 use std::io::ErrorKind;
+use std::iter::chain;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -107,21 +108,21 @@ pub(super) fn format(
             Err(error) => {
                 failures.push(format!("{}: {error}", formatter.executable));
             }
+            Ok(process_output) if !process_output.status.success() => {
+                failures.push(format_process_failure(*formatter, &process_output));
+            }
             Ok(process_output) => {
-                if !process_output.status.success() {
-                    failures.push(format_process_failure(*formatter, &process_output));
-                    continue;
-                }
                 match read_formatted_output(*formatter, temporary.path(), process_output) {
-                    Ok(formatted) => {
+                    Ok(formatted)
                         if let Err(error) = validate_formatted_output(
                             &formatted,
                             output_format,
                             formatter.executable,
-                        ) {
-                            failures.push(error.to_string());
-                            continue;
-                        }
+                        ) =>
+                    {
+                        failures.push(error.to_string());
+                    }
+                    Ok(formatted) => {
                         tracing::info!(
                             formatter = formatter.executable,
                             "formatted schema context with external formatter"
@@ -177,27 +178,27 @@ fn read_formatted_output(
 
 fn format_process_failure(formatter: Formatter, output: &Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let detail = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
-    let detail = truncate_detail(&detail);
-    if detail.is_empty() {
-        format!("{} exited with {}", formatter.executable, output.status)
-    } else {
-        format!(
-            "{} exited with {}: {}",
-            formatter.executable, output.status, detail
-        )
-    }
+    let mut message = format!("{} exited with {}", formatter.executable, output.status);
+    append_stderr_detail(&mut message, &stderr);
+    message
 }
 
-fn truncate_detail(detail: &str) -> String {
+fn append_stderr_detail(message: &mut String, stderr: &str) {
     const MAX_CHARS: usize = 240;
 
-    let mut chars = detail.chars();
-    let mut truncated = chars.by_ref().take(MAX_CHARS).collect::<String>();
+    let mut words = stderr.split_whitespace();
+    let Some(first) = words.next() else {
+        return;
+    };
+    let mut chars = chain(
+        first.chars(),
+        words.flat_map(|word| chain([' '], word.chars())),
+    );
+    message.push_str(": ");
+    message.extend(chars.by_ref().take(MAX_CHARS));
     if chars.next().is_some() {
-        truncated.push('…');
+        message.push('…');
     }
-    truncated
 }
 
 fn validate_formatted_output(
@@ -218,7 +219,7 @@ fn validate_formatted_output(
 #[cfg(test)]
 mod tests {
     use super::{
-        JSON_FORMATTERS, MARKDOWN_FORMATTERS, SQL_FORMATTERS, truncate_detail,
+        JSON_FORMATTERS, MARKDOWN_FORMATTERS, SQL_FORMATTERS, append_stderr_detail,
         validate_formatted_output,
     };
     use crate::describe::OutputFormat;
@@ -239,9 +240,19 @@ mod tests {
 
     #[test]
     fn truncates_formatter_diagnostics_on_character_boundary() {
-        let raw = "я".repeat(300);
-        let detail = truncate_detail(&raw);
-        assert_eq!(detail.chars().count(), 241);
-        assert!(detail.ends_with('…'));
+        let word = "я".repeat(239);
+        let mut message = String::from("formatter failed");
+        append_stderr_detail(&mut message, " \n\t");
+        assert_eq!(message, "formatter failed");
+        append_stderr_detail(&mut message, "\nfirst\t second ");
+        assert_eq!(message, "formatter failed: first second");
+
+        let mut message = String::new();
+        append_stderr_detail(&mut message, &format!("  {word}\tend "));
+        assert_eq!(message, format!(": {word} …"));
+
+        let mut message = String::new();
+        append_stderr_detail(&mut message, &"я".repeat(241));
+        assert_eq!(message, format!(": {word}я…"));
     }
 }

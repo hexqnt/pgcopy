@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 use anyhow::{Result, bail};
 
@@ -83,23 +83,24 @@ pub(super) async fn build_export_plan(
             .await?;
 
             for dependency in dependencies {
-                let source_key = (dependency.schema.clone(), dependency.name.clone());
-                if let Some(existing) = seen_sources.get(&source_key) {
-                    let Some(reason) = existing.incompatibility_reason.as_deref() else {
-                        continue;
-                    };
-                    let existing_ref = existing.origin_ref();
-                    bail!(
-                        "config validation error: source relation {}.{} is required as a dependency for objects[{index}] export_as='view', but {existing_ref} is incompatible ({reason}); dependency object must be exported as full table with default target using 'select * from schema.object' without WHERE/ORDER BY/LIMIT",
-                        dependency.schema,
-                        dependency.name
-                    );
+                match seen_sources.entry((dependency.schema, dependency.name)) {
+                    Entry::Occupied(ref entry)
+                        if let Some(reason) = entry.get().incompatibility_reason.as_deref() =>
+                    {
+                        let (schema, name) = entry.key();
+                        let existing_ref = entry.get().origin_ref();
+                        bail!(
+                            "config validation error: source relation {schema}.{name} is required as a dependency for objects[{index}] export_as='view', but {existing_ref} is incompatible ({reason}); dependency object must be exported as full table with default target using 'select * from schema.object' without WHERE/ORDER BY/LIMIT"
+                        );
+                    }
+                    Entry::Occupied(_) => {}
+                    Entry::Vacant(entry) => {
+                        let (schema, name) = entry.key();
+                        let dependency_object = ObjectConfig::from_dependency(schema, name)?;
+                        entry.insert(SeenSource::auto_dependency(index));
+                        planned.push(dependency_object);
+                    }
                 }
-
-                let dependency_object =
-                    ObjectConfig::from_dependency(&dependency.schema, &dependency.name)?;
-                seen_sources.insert(source_key, SeenSource::auto_dependency(index));
-                planned.push(dependency_object);
             }
         }
 

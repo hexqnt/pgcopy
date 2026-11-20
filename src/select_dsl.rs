@@ -234,7 +234,7 @@ mod tests {
         let parsed = SelectDsl::parse("select * from public.orders").expect("must parse");
         assert_eq!(parsed.source_schema, "public");
         assert_eq!(parsed.source_name, "orders");
-        assert!(matches!(parsed.projection, ColumnProjection::All));
+        std::assert_matches!(parsed.projection, ColumnProjection::All);
         assert!(parsed.where_clause.is_none());
         assert!(parsed.order_by_clause.is_none());
         assert!(parsed.limit_clause.is_none());

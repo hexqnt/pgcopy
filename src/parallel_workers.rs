@@ -46,7 +46,11 @@ fn bucketize_indexed<T: Clone>(items: &[T], concurrency: NonZeroUsize) -> Vec<Ve
         return Vec::new();
     }
 
-    let mut buckets = vec![Vec::new(); workers_count];
+    let base_capacity = items.len() / workers_count;
+    let extra = items.len() % workers_count;
+    let mut buckets = Vec::from_fn(workers_count, |index| {
+        Vec::with_capacity(base_capacity + usize::from(index < extra))
+    });
     for (index, item) in items.iter().cloned().enumerate() {
         buckets[index % workers_count].push((index, item));
     }
@@ -87,20 +91,16 @@ where
             .context(join_error_context)
             .and_then(&mut on_outcome)
         {
-            abort_and_drain(workers).await;
+            workers.shutdown().await;
             return Err(error);
         }
     }
     Ok(())
 }
 
-pub(crate) async fn abort_and_drain<T: 'static>(workers: &mut tokio::task::JoinSet<T>) {
-    workers.abort_all();
-    while workers.join_next().await.is_some() {}
-}
-
 #[cfg(test)]
 mod tests {
+    use std::mem::DropGuard;
     use std::num::NonZeroUsize;
     use std::sync::{
         Arc,
@@ -127,17 +127,9 @@ mod tests {
 
     #[tokio::test]
     async fn cancels_and_drains_workers_on_join_or_outcome_error() {
-        struct DropSignal(Arc<AtomicBool>);
-
-        impl Drop for DropSignal {
-            fn drop(&mut self) {
-                self.0.store(true, Ordering::SeqCst);
-            }
-        }
-
         for join_failure in [false, true] {
             let dropped = Arc::new(AtomicBool::new(false));
-            let signal = DropSignal(dropped.clone());
+            let signal = DropGuard::new(dropped.clone(), |flag| flag.store(true, Ordering::SeqCst));
             let mut workers = tokio::task::JoinSet::new();
             workers.spawn(async move {
                 let _signal = signal;

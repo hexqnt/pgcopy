@@ -3,6 +3,7 @@
 //! Формат: `hostname:port:database:username:password`.
 //! `*` — wildcard, `\:` и `\\` — escape, `#` — комментарий.
 
+use core::fmt::NumBuffer;
 use std::num::NonZeroU16;
 use std::path::PathBuf;
 
@@ -19,14 +20,15 @@ pub(crate) fn lookup(
     let contents = std::fs::read_to_string(&pgpass_path).ok()?;
 
     let host = host.unwrap_or("localhost");
-    let port_str = port.get().to_string();
+    let mut port_buffer = NumBuffer::new();
+    let port_str = port.get().format_into(&mut port_buffer);
     let dbname = dbname.unwrap_or("");
     let user = user.unwrap_or("");
 
     contents
         .lines()
         .filter(|line| !line.starts_with('#'))
-        .find_map(|line| lookup_line(line, host, &port_str, dbname, user))
+        .find_map(|line| lookup_line(line, host, port_str, dbname, user))
 }
 
 /// Возвращает пароль из `.pgpass`-строки, если она подходит подключению.
@@ -41,19 +43,16 @@ fn lookup_line(line: &str, host: &str, port: &str, dbname: &str, user: &str) -> 
 
 /// Путь к `.pgpass` в зависимости от платформы.
 fn file_path() -> Option<PathBuf> {
-    #[cfg(unix)]
-    {
-        let home = std::env::var("HOME").ok()?;
-        Some(PathBuf::from(home).join(".pgpass"))
-    }
-    #[cfg(windows)]
-    {
-        let appdata = std::env::var("APPDATA").ok()?;
-        Some(PathBuf::from(appdata).join("postgres").join("pgpass.conf"))
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        None
+    std::cfg_select! {
+        unix => {
+            let home = std::env::var("HOME").ok()?;
+            Some(PathBuf::from(home).join(".pgpass"))
+        }
+        windows => {
+            let appdata = std::env::var("APPDATA").ok()?;
+            Some(PathBuf::from(appdata).join("postgres").join("pgpass.conf"))
+        }
+        _ => { None }
     }
 }
 

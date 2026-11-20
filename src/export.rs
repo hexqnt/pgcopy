@@ -206,9 +206,7 @@ async fn export_objects_parallel(
     progress: &ExportProgress,
     concurrency: NonZeroUsize,
 ) -> Result<Vec<ExportedObject>> {
-    let mut ordered_objects: Vec<_> = std::iter::repeat_with(|| None)
-        .take(objects.len())
-        .collect();
+    let mut ordered_objects = Vec::from_fn(objects.len(), |_| None);
     for object in objects {
         progress.set_object_running(object);
     }

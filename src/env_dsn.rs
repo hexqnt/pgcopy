@@ -91,22 +91,18 @@ pub(crate) fn build(
 
 /// Возвращает имя текущего пользователя ОС.
 ///
-/// На Unix: читает `$USER`; на Windows: `$USERNAME`, затем `$USER`.
-/// Если переменная не установлена или пуста — возвращает `None`
-/// (fallback на `"postgres"` происходит выше, в `build`).
+/// На Unix читает `$USER` как есть. На других платформах читает `$USERNAME`,
+/// при ошибке пробует `$USER` и отбрасывает пустые значения после обрезки пробелов.
 fn os_user_name() -> Option<String> {
-    #[cfg(unix)]
-    {
-        std::env::var("USER").ok()
+    std::cfg_select! {
+        unix => { env::var("USER").ok() }
+        _ => {
+            let name = env::var("USERNAME")
+                .or_else(|_| env::var("USER"))
+                .ok();
+            normalize_non_empty(name.as_deref())
+        }
     }
-    #[cfg(not(unix))]
-    {
-        std::env::var("USERNAME")
-            .or_else(|_| std::env::var("USER"))
-            .ok()
-    }
-    .map(|s| s.trim().to_owned())
-    .filter(|s| !s.is_empty())
 }
 
 /// Разрешает строковый параметр: CLI → TOML → env-переменная.

@@ -112,6 +112,7 @@ impl RetryPolicy {
 mod tests {
     use std::cell::Cell;
     use std::future::{pending, ready};
+    use std::mem::DropGuard;
 
     use super::{RetryOptions, RetryPolicy};
     use anyhow::{Result, anyhow};
@@ -176,14 +177,6 @@ mod tests {
         }
     }
 
-    struct DropCounter<'a>(&'a Cell<u32>);
-
-    impl Drop for DropCounter<'_> {
-        fn drop(&mut self) {
-            self.0.set(self.0.get() + 1);
-        }
-    }
-
     #[tokio::test(start_paused = true)]
     async fn timeout_cancels_each_attempt_and_applies_delay() {
         let drops = Cell::new(0);
@@ -194,7 +187,7 @@ mod tests {
         };
         let error = retry
             .run("public.slow", || async {
-                let _guard = DropCounter(&drops);
+                let _guard = DropGuard::new(&drops, |drops| drops.set(drops.get() + 1));
                 pending::<Result<()>>().await
             })
             .await
