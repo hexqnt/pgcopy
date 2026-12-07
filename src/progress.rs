@@ -28,7 +28,7 @@ impl ProgressUi {
         let bar = ProgressBar::with_draw_target(Some(total), draw_target);
         bar.set_style(
             ProgressStyle::with_template(
-                "[{elapsed_precise}] {wide_bar:.cyan/blue} {pos:>3}/{len:3} {msg:24!}",
+                "[{elapsed_precise}] {wide_bar:.cyan/blue} {pos:>3}/{len:3} {msg:40!}",
             )
             .expect("valid overall progress template")
             .progress_chars("=>-"),
