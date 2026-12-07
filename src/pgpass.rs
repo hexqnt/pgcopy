@@ -52,7 +52,7 @@ fn file_path() -> Option<PathBuf> {
             let appdata = std::env::var("APPDATA").ok()?;
             Some(PathBuf::from(appdata).join("postgres").join("pgpass.conf"))
         }
-        _ => { None }
+        _ => None,
     }
 }
 

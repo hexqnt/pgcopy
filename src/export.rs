@@ -126,6 +126,9 @@ pub async fn run(
     )
     .await;
 
+    // Транзакция снимка завершена; упаковке архива подключение уже не нужно.
+    drop(client);
+
     let (manifest_objects, data_files) = match export_result {
         Ok(manifest_objects) => manifest_objects,
         Err(error) => {

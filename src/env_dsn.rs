@@ -95,11 +95,9 @@ pub(crate) fn build(
 /// при ошибке пробует `$USER` и отбрасывает пустые значения после обрезки пробелов.
 fn os_user_name() -> Option<String> {
     std::cfg_select! {
-        unix => { env::var("USER").ok() }
+        unix => env::var("USER").ok(),
         _ => {
-            let name = env::var("USERNAME")
-                .or_else(|_| env::var("USER"))
-                .ok();
+            let name = env::var("USERNAME").or_else(|_| env::var("USER")).ok();
             normalize_non_empty(name.as_deref())
         }
     }
